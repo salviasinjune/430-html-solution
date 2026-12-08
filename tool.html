@@ -13,9 +13,7 @@
     --border: #d9dee4;
     --accent: #2563eb;
     --danger: #c62828;
-    --supplies: #2563eb;
-    --pay: #e8833a;
-    --utilities: #2e9e6b;
+    --credit: #1b7f4b;
   }
   * { box-sizing: border-box; }
   body {
@@ -37,6 +35,7 @@
   }
   header h1 { margin: 0; font-size: 1.4rem; }
   header .month { color: var(--muted); font-size: 0.95rem; }
+  .header-actions { display: flex; gap: 10px; }
   main {
     max-width: 1100px;
     margin: 0 auto;
@@ -95,6 +94,8 @@
   .total-label { color: var(--muted); font-size: 0.9rem; }
   .total-value { font-size: 2.4rem; font-weight: 700; margin: 4px 0 8px; }
   .total-sub { color: var(--muted); font-size: 0.9rem; }
+  .total-breakdown { margin-top: 6px; font-size: 0.9rem; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .total-breakdown .credit { color: var(--credit); }
 
   /* Chart */
   .chart-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
@@ -105,15 +106,26 @@
   .swatch { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
   .legend .amt { margin-left: auto; font-variant-numeric: tabular-nums; }
   .legend .pct { color: var(--muted); width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+  .chart-note { color: var(--muted); font-size: 0.82rem; margin: 10px 0 0; }
 
   /* Table */
-  .table-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-  .table-head h2 { margin: 0; }
   .table-scroll { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
   th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #eef0f3; }
   th { color: var(--muted); font-weight: 600; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.03em; }
-  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.credit { color: var(--credit); }
+  .pill {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 999px;
+    margin-right: 6px;
+    vertical-align: 1px;
+  }
+  .pill.expense { background: #eef1f5; color: var(--muted); }
+  .pill.refund { background: #e3f4ea; color: var(--credit); }
   .tag { display: inline-flex; align-items: center; gap: 6px; }
   .cat-select {
     padding: 4px 6px;
@@ -125,6 +137,29 @@
   .cat-select:hover { border-color: var(--border); background: #fff; }
   .empty { color: var(--muted); text-align: center; padding: 24px 0; }
   .note { color: var(--muted); font-size: 0.82rem; margin-top: 10px; }
+
+  /* Status message (toast) */
+  .toast {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    max-width: 380px;
+    padding: 12px 16px;
+    border-radius: 8px;
+    color: #fff;
+    font-size: 0.93rem;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity 0.2s, transform 0.2s;
+    pointer-events: none;
+    white-space: pre-line;
+    z-index: 10;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.success { background: #1b7f4b; }
+  .toast.info { background: #3e4c59; }
+  .toast.error { background: var(--danger); }
 
   @media (max-width: 760px) {
     main { grid-template-columns: 1fr; }
@@ -139,13 +174,17 @@
     <h1>Business Expense Dashboard</h1>
     <div class="month" id="monthLabel"></div>
   </div>
-  <button class="btn-secondary" id="exportBtn" type="button">Export CSV</button>
+  <div class="header-actions">
+    <button class="btn-secondary" id="importBtn" type="button">Import CSV</button>
+    <button class="btn-secondary" id="exportBtn" type="button">Export CSV</button>
+    <input type="file" id="importFile" accept=".csv,text/csv" hidden>
+  </div>
 </header>
 
 <main>
   <!-- Add expense -->
   <section class="card">
-    <h2>Add an expense</h2>
+    <h2>Add an entry</h2>
     <form id="expenseForm" novalidate>
       <label>Date
         <input type="date" id="dateInput" required>
@@ -160,11 +199,17 @@
       <label class="wide">Description
         <input type="text" id="descInput" maxlength="200" placeholder="e.g. Printer paper and toner" required>
       </label>
+      <label>Type
+        <select id="typeInput">
+          <option value="expense">Expense (money spent, +)</option>
+          <option value="refund">Refund / credit (money back, −)</option>
+        </select>
+      </label>
       <label>Amount ($)
         <input type="number" id="amountInput" min="0.01" step="0.01" placeholder="0.00" required>
       </label>
       <div class="form-actions">
-        <button class="btn-primary" type="submit">Add expense</button>
+        <button class="btn-primary" type="submit">Add entry</button>
         <span class="error" id="formError" role="alert"></span>
       </div>
     </form>
@@ -172,25 +217,25 @@
 
   <!-- Total -->
   <section class="card total-box">
-    <div class="total-label">Total expenses this month</div>
+    <div class="total-label">Net expenses this month</div>
     <div class="total-value" id="totalValue">$0.00</div>
     <div class="total-sub" id="totalSub">No entries yet</div>
+    <div class="total-breakdown" id="totalBreakdown"></div>
   </section>
 
   <!-- Pie chart -->
   <section class="card full">
     <h2>Spending by category</h2>
     <div class="chart-wrap">
-      <canvas id="pieChart" width="220" height="220" aria-label="Pie chart of spending by category" role="img"></canvas>
+      <canvas id="pieChart" width="220" height="220" aria-label="Pie chart of net spending by category" role="img"></canvas>
       <ul class="legend" id="legend"></ul>
     </div>
+    <p class="chart-note">Each category shows its net amount (expenses minus refunds). A category whose refunds are larger than its expenses is left out of the pie.</p>
   </section>
 
   <!-- Table -->
   <section class="card full">
-    <div class="table-head">
-      <h2>This month's entries</h2>
-    </div>
+    <h2>This month's entries</h2>
     <div class="table-scroll">
       <table>
         <thead>
@@ -205,9 +250,11 @@
         <tbody id="tableBody"></tbody>
       </table>
     </div>
-    <p class="note">Only this month's entries are shown here. To change an entry's category, pick a new one from its Category dropdown. "Export CSV" downloads every saved entry, from all months.</p>
+    <p class="note">Only this month's entries are shown here. To change an entry's category, pick a new one from its Category dropdown. "Export CSV" downloads every saved entry, from all months. "Import CSV" adds entries from a CSV file to the ones already saved.</p>
   </section>
 </main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 (function () {
@@ -220,21 +267,37 @@
     "Employee Pay": "#e8833a",
     "Utilities": "#2e9e6b"
   };
+  var MAX_IMPORT_BYTES = 5 * 1024 * 1024; // 5 MB
+  var MAX_IMPORT_ROWS = 10000;
 
   // ---------- Elements ----------
   var form = document.getElementById("expenseForm");
   var dateInput = document.getElementById("dateInput");
   var categoryInput = document.getElementById("categoryInput");
   var descInput = document.getElementById("descInput");
+  var typeInput = document.getElementById("typeInput");
   var amountInput = document.getElementById("amountInput");
   var formError = document.getElementById("formError");
   var tableBody = document.getElementById("tableBody");
   var totalValue = document.getElementById("totalValue");
   var totalSub = document.getElementById("totalSub");
+  var totalBreakdown = document.getElementById("totalBreakdown");
   var legend = document.getElementById("legend");
   var canvas = document.getElementById("pieChart");
   var monthLabel = document.getElementById("monthLabel");
   var exportBtn = document.getElementById("exportBtn");
+  var importBtn = document.getElementById("importBtn");
+  var importFile = document.getElementById("importFile");
+  var toast = document.getElementById("toast");
+
+  // ---------- Status message ----------
+  var toastTimer = null;
+  function showToast(message, kind) {
+    toast.textContent = message;
+    toast.className = "toast show " + (kind || "success");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.className = "toast " + (kind || "success"); }, 5000);
+  }
 
   // ---------- Date helpers (local time, no timezone surprises) ----------
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -256,13 +319,32 @@
   }
 
   function isValidDateString(s) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
     var p = s.split("-").map(Number);
+    if (p[0] < 1900) return false;
     var d = new Date(p[0], p[1] - 1, p[2]);
     return d.getFullYear() === p[0] && d.getMonth() === p[1] - 1 && d.getDate() === p[2];
   }
 
+  // Accepts 2026-12-07, 12/7/2026 and 12/7/26 (Excel often re-saves dates as month/day/year)
+  function parseFlexibleDate(text) {
+    var s = String(text).trim();
+    var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    var y, mo, d;
+    if (m) {
+      y = Number(m[1]); mo = Number(m[2]); d = Number(m[3]);
+    } else {
+      m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})(\s|$)/);
+      if (!m) return null;
+      mo = Number(m[1]); d = Number(m[2]); y = Number(m[3]);
+      if (y < 100) y += 2000;
+    }
+    var out = y + "-" + pad(mo) + "-" + pad(d);
+    return isValidDateString(out) ? out : null;
+  }
+
   // ---------- Money helpers (stored as whole cents to avoid rounding errors) ----------
+  // Positive cents = expense (money spent). Negative cents = refund/credit (money back).
   function formatMoney(cents) {
     var sign = cents < 0 ? "-" : "";
     return sign + "$" + (Math.abs(cents) / 100).toLocaleString("en-US", {
@@ -271,25 +353,40 @@
     });
   }
 
+  function typeName(cents) { return cents < 0 ? "Refund" : "Expense"; }
+
   // ---------- Storage ----------
   var memoryFallback = [];
+  var storageProblem = false;
+
+  function isValidEntry(e) {
+    return e && typeof e.id === "string" &&
+      isValidDateString(e.date) &&
+      CATEGORIES.indexOf(e.category) !== -1 &&
+      typeof e.description === "string" &&
+      Number.isInteger(e.amountCents) && e.amountCents !== 0;
+  }
 
   function loadEntries() {
+    var raw;
     try {
-      var raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return [];
-      var parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      // Keep only well-formed entries
-      return parsed.filter(function (e) {
-        return e && typeof e.id === "string" &&
-          isValidDateString(e.date) &&
-          CATEGORIES.indexOf(e.category) !== -1 &&
-          typeof e.description === "string" &&
-          Number.isInteger(e.amountCents) && e.amountCents > 0;
-      });
+      raw = localStorage.getItem(STORAGE_KEY);
     } catch (err) {
       return memoryFallback;
+    }
+    if (!raw) return [];
+    try {
+      var parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) throw new Error("not a list");
+      return parsed.filter(isValidEntry).map(function (e) {
+        if (typeof e.createdAt !== "number") e.createdAt = 0;
+        return e;
+      });
+    } catch (err) {
+      // Saved data is damaged. Keep a copy so it is not silently overwritten.
+      storageProblem = true;
+      try { localStorage.setItem(STORAGE_KEY + "_damaged_backup", raw); } catch (e2) {}
+      return [];
     }
   }
 
@@ -297,8 +394,10 @@
     memoryFallback = list;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      return true;
     } catch (err) {
       alert("Your browser blocked saving. Entries will be lost when this page is closed.");
+      return false;
     }
   }
 
@@ -306,6 +405,14 @@
 
   function makeId() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  function describeEntry(e) {
+    return "Date: " + formatDate(e.date) + "\n" +
+      "Category: " + e.category + "\n" +
+      "Description: " + e.description + "\n" +
+      "Type: " + typeName(e.amountCents) + "\n" +
+      "Amount: " + formatMoney(e.amountCents);
   }
 
   // ---------- Rendering ----------
@@ -331,7 +438,7 @@
       var td = document.createElement("td");
       td.colSpan = 5;
       td.className = "empty";
-      td.textContent = "No expenses recorded for this month yet.";
+      td.textContent = "No entries recorded for this month yet.";
       tr.appendChild(td);
       tableBody.appendChild(tr);
       return;
@@ -368,10 +475,14 @@
       tdCat.appendChild(tag);
 
       var tdDesc = document.createElement("td");
-      tdDesc.textContent = e.description; // textContent keeps user text safe
+      var pill = document.createElement("span");
+      pill.className = "pill " + (e.amountCents < 0 ? "refund" : "expense");
+      pill.textContent = typeName(e.amountCents);
+      tdDesc.appendChild(pill);
+      tdDesc.appendChild(document.createTextNode(e.description)); // text only, never HTML
 
       var tdAmt = document.createElement("td");
-      tdAmt.className = "num";
+      tdAmt.className = "num" + (e.amountCents < 0 ? " credit" : "");
       tdAmt.textContent = formatMoney(e.amountCents);
 
       var tdAct = document.createElement("td");
@@ -380,6 +491,7 @@
       btn.type = "button";
       btn.className = "btn-delete";
       btn.textContent = "Delete";
+      btn.setAttribute("aria-label", "Delete " + e.description + ", " + formatMoney(e.amountCents));
       btn.addEventListener("click", function () { deleteEntry(e.id); });
       tdAct.appendChild(btn);
 
@@ -393,11 +505,25 @@
   }
 
   function renderTotal(list) {
-    var total = list.reduce(function (sum, e) { return sum + e.amountCents; }, 0);
-    totalValue.textContent = formatMoney(total);
+    var spent = 0, refunded = 0;
+    list.forEach(function (e) {
+      if (e.amountCents > 0) spent += e.amountCents; else refunded += e.amountCents;
+    });
+    totalValue.textContent = formatMoney(spent + refunded);
     totalSub.textContent = list.length === 0
       ? "No entries yet"
       : list.length + (list.length === 1 ? " entry" : " entries") + " this month";
+
+    totalBreakdown.innerHTML = "";
+    if (list.length > 0) {
+      var a = document.createElement("span");
+      a.textContent = "Expenses: " + formatMoney(spent);
+      var b = document.createElement("span");
+      b.className = "credit";
+      b.textContent = "Refunds: " + formatMoney(refunded);
+      totalBreakdown.appendChild(a);
+      totalBreakdown.appendChild(b);
+    }
   }
 
   function categoryTotals(list) {
@@ -409,7 +535,9 @@
 
   function renderPie(list) {
     var totals = categoryTotals(list);
-    var grand = CATEGORIES.reduce(function (s, c) { return s + totals[c]; }, 0);
+    // Only categories with a positive net amount can be drawn as a slice
+    var drawable = CATEGORIES.filter(function (c) { return totals[c] > 0; });
+    var grand = drawable.reduce(function (s, c) { return s + totals[c]; }, 0);
 
     // Sharp drawing on high-resolution screens
     var cssSize = 220;
@@ -421,22 +549,29 @@
     ctx.clearRect(0, 0, cssSize, cssSize);
 
     var cx = cssSize / 2, cy = cssSize / 2, r = cssSize / 2 - 6;
+    ctx.font = "bold 13px Segoe UI, Roboto, Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
 
     if (grand === 0) {
-      // Empty state: gray ring with a message
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fillStyle = "#e5e8ec";
       ctx.fill();
       ctx.fillStyle = "#616e7c";
       ctx.font = "14px Segoe UI, Roboto, Arial, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("No data yet", cx, cy);
+      ctx.fillText(list.length === 0 ? "No data yet" : "No net spending", cx, cy);
+    } else if (drawable.length === 1) {
+      // One category: a plain full circle (no separator line)
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = COLORS[drawable[0]];
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText("100%", cx, cy);
     } else {
       var start = -Math.PI / 2; // start at 12 o'clock
-      CATEGORIES.forEach(function (c) {
-        if (totals[c] === 0) return;
+      drawable.forEach(function (c) {
         var slice = (totals[c] / grand) * Math.PI * 2;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
@@ -444,22 +579,15 @@
         ctx.closePath();
         ctx.fillStyle = COLORS[c];
         ctx.fill();
-        // White separator lines between slices
         ctx.lineWidth = 2;
         ctx.strokeStyle = "#ffffff";
         ctx.stroke();
 
-        // Percentage label inside slices big enough to fit it
         var pct = totals[c] / grand * 100;
         if (pct >= 7) {
           var mid = start + slice / 2;
-          var lx = cx + Math.cos(mid) * r * 0.62;
-          var ly = cy + Math.sin(mid) * r * 0.62;
           ctx.fillStyle = "#ffffff";
-          ctx.font = "bold 13px Segoe UI, Roboto, Arial, sans-serif";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(Math.round(pct) + "%", lx, ly);
+          ctx.fillText(Math.round(pct) + "%", cx + Math.cos(mid) * r * 0.62, cy + Math.sin(mid) * r * 0.62);
         }
         start += slice;
       });
@@ -479,7 +607,7 @@
       amt.textContent = formatMoney(totals[c]);
       var pct = document.createElement("span");
       pct.className = "pct";
-      pct.textContent = grand === 0 ? "0%" : (totals[c] / grand * 100).toFixed(1) + "%";
+      pct.textContent = (grand === 0 || totals[c] <= 0) ? "—" : (totals[c] / grand * 100).toFixed(1) + "%";
       li.appendChild(sw);
       li.appendChild(name);
       li.appendChild(amt);
@@ -496,7 +624,7 @@
     renderPie(list);
   }
 
-  // ---------- Actions ----------
+  // ---------- Add ----------
   form.addEventListener("submit", function (ev) {
     ev.preventDefault();
     formError.textContent = "";
@@ -504,6 +632,7 @@
     var date = dateInput.value;
     var category = categoryInput.value;
     var description = descInput.value.trim();
+    var isRefund = typeInput.value === "refund";
     var amountText = amountInput.value.trim();
     var amount = Number(amountText);
 
@@ -523,7 +652,7 @@
       return;
     }
     if (amountText === "" || !isFinite(amount) || amount <= 0) {
-      formError.textContent = "Please enter an amount greater than $0.";
+      formError.textContent = "Please enter an amount greater than $0. Use the Type box to mark a refund.";
       amountInput.focus();
       return;
     }
@@ -534,48 +663,62 @@
       return;
     }
 
-    entries.push({
+    var entry = {
       id: makeId(),
       date: date,
       category: category,
       description: description,
-      amountCents: cents,
+      amountCents: isRefund ? -cents : cents,
       createdAt: Date.now()
-    });
-    saveEntries(entries);
+    };
 
-    if (date.slice(0, 7) !== currentMonthKey()) {
-      formError.textContent = "Saved. That date is outside this month, so it won't show here (it is included in the CSV export).";
+    // Ask before adding
+    var question = "Are you sure you want to add this " + (isRefund ? "refund" : "expense") + "?\n\n" + describeEntry(entry);
+    if (!confirm(question)) {
+      showToast("Nothing was added.", "info");
+      return;
     }
 
-    // Reset the form but keep the date and category for quick repeat entry
+    entries.push(entry);
+    if (!saveEntries(entries)) return;
+
+    var msg = "Added: " + entry.description + " (" + formatMoney(entry.amountCents) + ")";
+    if (date.slice(0, 7) !== currentMonthKey()) {
+      msg += "\nThat date is outside this month, so it won't show in the table. It is included in the CSV export.";
+    }
+    showToast(msg, "success");
+
+    // Reset the form but keep the date, category and type for quick repeat entry
     descInput.value = "";
     amountInput.value = "";
     descInput.focus();
     render();
   });
 
+  // ---------- Change category ----------
   function changeCategory(id, newCategory) {
     if (CATEGORIES.indexOf(newCategory) === -1) return;
     var entry = entries.find(function (e) { return e.id === id; });
     if (!entry || entry.category === newCategory) return;
+    var old = entry.category;
     entry.category = newCategory;
     saveEntries(entries);
-    render(); // updates the swatch, the pie chart and the legend
+    render();
+    showToast("Moved \"" + entry.description + "\" from " + old + " to " + newCategory + ".", "success");
   }
 
+  // ---------- Delete ----------
   function deleteEntry(id) {
     var entry = entries.find(function (e) { return e.id === id; });
     if (!entry) return;
-    var ok = confirm(
-      "Delete this expense?\n\n" +
-      formatDate(entry.date) + " | " + entry.category + "\n" +
-      entry.description + "\n" + formatMoney(entry.amountCents)
-    );
-    if (!ok) return;
+    if (!confirm("Are you sure you want to delete this entry?\n\n" + describeEntry(entry) + "\n\nThis can't be undone.")) {
+      showToast("Nothing was deleted.", "info");
+      return;
+    }
     entries = entries.filter(function (e) { return e.id !== id; });
-    saveEntries(entries);
+    if (!saveEntries(entries)) return;
     render();
+    showToast("Deleted: " + entry.description + " (" + formatMoney(entry.amountCents) + ")", "success");
   }
 
   // ---------- CSV export ----------
@@ -583,7 +726,6 @@
     var s = String(value);
     // Stop Excel from treating text that starts with = + - @ as a formula
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
-    // Quote every cell and double any quotes inside it
     return '"' + s.replace(/"/g, '""') + '"';
   }
 
@@ -597,17 +739,17 @@
       return a.createdAt - b.createdAt;
     });
 
-    var rows = [["Date", "Category", "Description", "Amount"].map(csvCell).join(",")];
+    var rows = [["Date", "Category", "Description", "Type", "Amount"].map(csvCell).join(",")];
     sorted.forEach(function (e) {
       rows.push([
         csvCell(e.date),
         csvCell(e.category),
         csvCell(e.description),
-        (e.amountCents / 100).toFixed(2) // plain number so Excel can add it up
+        csvCell(typeName(e.amountCents)),
+        (e.amountCents / 100).toFixed(2) // plain signed number so Excel can add it up
       ].join(","));
     });
 
-    // The BOM at the start tells Excel the file is UTF-8; CRLF line endings suit Excel on Windows
     var csv = "﻿" + rows.join("\r\n") + "\r\n";
     var blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     var url = URL.createObjectURL(blob);
@@ -618,18 +760,221 @@
     a.click();
     document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    showToast("Exported " + entries.length + (entries.length === 1 ? " entry." : " entries."), "success");
+  });
+
+  // ---------- CSV import ----------
+
+  // Splits CSV text into rows of cells. Handles quoted cells, "" inside quotes,
+  // commas or line breaks inside quotes, and Windows/Mac/Unix line endings.
+  function parseCSV(text, delimiter) {
+    var rows = [], row = [], cell = "", inQuotes = false;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') { cell += '"'; i++; }
+          else inQuotes = false;
+        } else {
+          cell += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === delimiter) {
+        row.push(cell); cell = "";
+      } else if (ch === "\r" || ch === "\n") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        row.push(cell); rows.push(row); row = []; cell = "";
+      } else {
+        cell += ch;
+      }
+    }
+    if (cell !== "" || row.length > 0) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+
+  // Some Excel setups save with semicolons instead of commas
+  function guessDelimiter(text) {
+    var firstLine = text.split(/\r\n|\n|\r/)[0] || "";
+    var commas = (firstLine.match(/,/g) || []).length;
+    var semis = (firstLine.match(/;/g) || []).length;
+    return semis > commas ? ";" : ",";
+  }
+
+  function parseAmountToCents(text) {
+    var s = String(text).trim();
+    var negative = false;
+    if (/^\(.*\)$/.test(s)) { negative = true; s = s.slice(1, -1); } // (12.50) means -12.50
+    s = s.replace(/[$,\s]/g, "");
+    if (s.charAt(0) === "-") { negative = !negative; s = s.slice(1); }
+    if (!/^\d+(\.\d+)?$|^\.\d+$/.test(s)) return null;
+    var cents = Math.round(Number(s) * 100);
+    if (!isFinite(cents) || cents === 0) return null;
+    return negative ? -cents : cents;
+  }
+
+  function matchCategory(text) {
+    var s = String(text).trim().toLowerCase();
+    for (var i = 0; i < CATEGORIES.length; i++) {
+      if (CATEGORIES[i].toLowerCase() === s) return CATEGORIES[i];
+    }
+    return null;
+  }
+
+  function cleanDescription(text) {
+    var s = String(text).trim();
+    // Undo the apostrophe that our export adds in front of = + - @
+    if (/^'[=+\-@]/.test(s)) s = s.slice(1);
+    return s.slice(0, 200);
+  }
+
+  function entryKey(e) {
+    return e.date + "|" + e.category + "|" + e.description.toLowerCase() + "|" + e.amountCents;
+  }
+
+  function buildImport(text) {
+    text = text.replace(/^﻿/, "");
+    var rows = parseCSV(text, guessDelimiter(text));
+
+    // Work out which column is which from the header row
+    var col = { date: 0, category: 1, description: 2, amount: 3, type: -1 };
+    var startRow = 0;
+    if (rows.length > 0) {
+      var header = rows[0].map(function (h) { return String(h).trim().toLowerCase(); });
+      if (header.indexOf("date") !== -1 && header.indexOf("amount") !== -1) {
+        col = {
+          date: header.indexOf("date"),
+          category: header.indexOf("category"),
+          description: header.indexOf("description"),
+          amount: header.indexOf("amount"),
+          type: header.indexOf("type")
+        };
+        startRow = 1;
+        if (col.category === -1 || col.description === -1) {
+          return { error: "The file needs Date, Category, Description and Amount columns." };
+        }
+      } else if (!parseFlexibleDate(rows[0][0] || "")) {
+        return { error: "This doesn't look like an expense file. The first row should be a header with Date, Category, Description and Amount." };
+      }
+    }
+
+    var existingKeys = {};
+    entries.forEach(function (e) { existingKeys[entryKey(e)] = true; });
+
+    var good = [], badRows = [], duplicates = 0;
+    var now = Date.now();
+    for (var r = startRow; r < rows.length; r++) {
+      var cells = rows[r];
+      if (cells.every(function (c) { return String(c).trim() === ""; })) continue; // blank line
+      if (good.length >= MAX_IMPORT_ROWS) {
+        return { error: "The file has more than " + MAX_IMPORT_ROWS + " rows. Please split it into smaller files." };
+      }
+
+      var date = parseFlexibleDate(cells[col.date] || "");
+      var category = matchCategory(cells[col.category] || "");
+      var description = cleanDescription(cells[col.description] || "");
+      var cents = parseAmountToCents(cells[col.amount] || "");
+      if (cents !== null && col.type !== -1) {
+        var t = String(cells[col.type] || "").toLowerCase();
+        if ((t.indexOf("refund") !== -1 || t.indexOf("credit") !== -1) && cents > 0) cents = -cents;
+      }
+
+      if (!date || !category || description === "" || cents === null) {
+        badRows.push(r + 1); // row number as seen in Excel
+        continue;
+      }
+
+      var entry = {
+        id: makeId(),
+        date: date,
+        category: category,
+        description: description,
+        amountCents: cents,
+        createdAt: now + good.length
+      };
+      if (existingKeys[entryKey(entry)]) { duplicates++; continue; }
+      good.push(entry);
+    }
+    return { entries: good, badRows: badRows, duplicates: duplicates };
+  }
+
+  importBtn.addEventListener("click", function () { importFile.click(); });
+
+  importFile.addEventListener("change", function () {
+    var file = importFile.files && importFile.files[0];
+    importFile.value = ""; // so the same file can be chosen again later
+    if (!file) return;
+
+    if (file.size > MAX_IMPORT_BYTES) {
+      showToast("That file is too large to import (limit 5 MB).", "error");
+      return;
+    }
+
+    var reader = new FileReader();
+    reader.onerror = function () { showToast("The file couldn't be read.", "error"); };
+    reader.onload = function () {
+      var result = buildImport(String(reader.result));
+      if (result.error) {
+        alert("Import failed.\n\n" + result.error);
+        return;
+      }
+
+      var skipped = "";
+      if (result.duplicates > 0) {
+        skipped += "\n" + result.duplicates + (result.duplicates === 1 ? " row is" : " rows are") + " already saved and will be skipped.";
+      }
+      if (result.badRows.length > 0) {
+        var list = result.badRows.slice(0, 10).join(", ") + (result.badRows.length > 10 ? ", …" : "");
+        skipped += "\n" + result.badRows.length + (result.badRows.length === 1 ? " row" : " rows") +
+          " couldn't be read and will be skipped (row " + list + ").";
+      }
+
+      if (result.entries.length === 0) {
+        alert("Nothing to import from \"" + file.name + "\"." + skipped);
+        return;
+      }
+
+      var spent = 0, refunded = 0;
+      result.entries.forEach(function (e) {
+        if (e.amountCents > 0) spent += e.amountCents; else refunded += e.amountCents;
+      });
+
+      var question = "Are you sure you want to add " + result.entries.length +
+        (result.entries.length === 1 ? " entry" : " entries") + " from \"" + file.name + "\"?\n\n" +
+        "Expenses: " + formatMoney(spent) + "\n" +
+        "Refunds: " + formatMoney(refunded) + "\n" + skipped;
+      if (!confirm(question)) {
+        showToast("Nothing was imported.", "info");
+        return;
+      }
+
+      entries = entries.concat(result.entries);
+      if (!saveEntries(entries)) return;
+      render();
+
+      var thisMonth = result.entries.filter(function (e) { return e.date.slice(0, 7) === currentMonthKey(); }).length;
+      showToast("Imported " + result.entries.length + (result.entries.length === 1 ? " entry" : " entries") +
+        " (" + thisMonth + " from this month)." + (skipped ? "\nSome rows were skipped." : ""), "success");
+    };
+    reader.readAsText(file);
   });
 
   // ---------- Start ----------
   dateInput.value = todayString();
   render();
 
-  // If the page stays open past midnight into a new month, refresh the view
-  var lastMonth = currentMonthKey();
+  if (storageProblem) {
+    alert("Your saved entries couldn't be read, so the tool is starting empty.\n\n" +
+      "A copy of the damaged data was kept in the browser, and nothing has been deleted.");
+  }
+
+  // If the page stays open into a new day or month, refresh the date and the view
+  var lastDay = todayString();
   setInterval(function () {
-    var now = currentMonthKey();
-    if (now !== lastMonth) {
-      lastMonth = now;
+    var now = todayString();
+    if (now !== lastDay) {
+      if (dateInput.value === lastDay) dateInput.value = now;
+      lastDay = now;
       render();
     }
   }, 60000);
